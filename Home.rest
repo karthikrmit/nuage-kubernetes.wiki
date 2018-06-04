@@ -1,0 +1,197 @@
+
+=============================================
+EVDF & OpenShift Installation on Azure 
+=============================================
+
+.. contents::
+   :local:
+   :depth: 3
+   
+
+Supported Platforms
+====================
+
+The VSP integration with OpenShift is supported on RHEL Server hosts (Version 7.4) with Openshift 3.7
+
+For a complete Nuage Openshift Integration guide, go  `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst>`_
+
+Bootstrapping preparation on the Openshift nodes
+=====================================
+
+1. Copy the Nuage-evdf-<version>-bundle.bin to each azure node
+2. Install the evdf bundle using ./Nuage-evdf-<version>-bundle.bin -d 
+
+Install OpenShift cluster using ansible
+========================================
+
+Ansible Installation
+==========================
+
+The Ansible Version to be used is 2.3. To check or install ansible version 2.3, follow the below steps:
+
+    ::
+
+         [root@ansible-host ~]# ansible --version
+         ansible 2.4.2.0
+         
+         [root@ansible-host ~]# sudo pip install ansible==2.3
+                 
+Pre-Installation Steps in VSD
+-----------------------------
+
+Refer `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst#pre-installation-steps-in-vsd>`_
+
+Using Git
+-------------
+
+Refer `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst#using-git>`_
+
+
+Pre-Install Setup
+-----------------
+
+Refer `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst#setup>`_
+
+Installation for Multiple Masters
+----------------------------------
+
+A High Availability (HA) environment can be configured with multiple masters and multiple nodes.
+
+Nuage OpenShift only supports HA configuration method described in this section. This can be combined with any load balancing solution, the default being HAProxy. In the inventory file, there are three master hosts, the nodes, an etcd server and a host that functions as the HAProxy to balance the master API on all master hosts. The HAProxy host is defined in the [lb] section of the inventory file enabling Ansible to automatically install and configure HAProxy as the load balancing solution.
+
+1. Create the nodes file for Ansible configuration for multiple masters in the openshift-ansible directory with the content shown below.
+
+2. Verify that the image versions are accurate by checking the TAG displayed by 'docker images' output for successful deployment of Nuage daemonsets.
+
+   .. Note:: The following nodes file is provided as a sample. Please update the values with your actual deployment. The below nodes file deploys OpenShift version 3.7.9 on Azure VMs. 
+  
+    ::
+    
+        # Create an OSEv3 group that contains the masters and nodes groups
+        [OSEv3.1:children]
+        masters
+        nodes
+        etcd
+        lb
+        
+        # Set variables common for all OSEv3 hosts
+        [OSEv3:vars]
+        # SSH user, this user should allow ssh based auth without requiring a password
+        ansible_ssh_user=az_admin # azure user
+        ansible_become=true
+        ansible_become_user=root
+        openshift_master_portal_net=172.30.0.0/16
+        osm_cluster_network_cidr=70.70.0.0/16
+        deployment_type=openshift-enterprise
+        osm_host_subnet_length=10
+        openshift_pkg_version=-3.7.9
+    
+        # If ansible_ssh_user is not root, ansible_sudo must be set to true
+        #ansible_sudo=true 
+        
+        deployment_type=openshift-enterprise
+        openshift_disable_check=disk_availability,memory_availability,package_version,docker_storage,docker_image_availability
+        
+        # Nuage specific parameters
+        openshift_use_openshift_sdn=False
+        openshift_use_nuage=True
+        openshift.common._use_nuage=True
+        os_sdn_network_plugin_name=cni
+        vsd_api_url=https://<VSD-IP/VSD-Hostname>:7443
+        vsp_version=v5_0
+        
+        # The below versions should match the TAG version in the output of 'docker images' on the nodes. See point 2 above
+        # Example: nuage_monitor_image_version=5.1.2-70
+        nuage_monitor_image_version=<version>
+        nuage_vrs_image_version=<version>
+        nuage_cni_image_version=<version>
+        nuage_infra_image_version=<version>
+        
+        enterprise=openshift
+        domain=openshift
+        vsc_active_ip=10.100.100.101
+        vsc_standby_ip=10.100.100.102
+        nw_uplink_intf=eth0
+        evdf_uplink_intf=eth0
+        nuage_site_id=-1
+        enable_underlay_support=1
+        enable_stats_logging=1
+        vrs_bridge_mtu_config=1450
+        nuage_openshift_monitor_log_dir=/var/log/nuage-openshift-monitor
+        nuage_interface_mtu=1350
+        # auto scale subnets feature
+        # 0 => disabled(default)
+        # 1 => enabled
+        # Mandatory to set the below value to 1 for now
+        auto_scale_subnets=1
+                
+        # VSD user in the admin group
+        vsd_user=ose-admin
+        # Complete local host path to the VSD user certificate file
+        vsd_user_cert_file=/usr/local/ose-admin.pem
+        # Complete local host path to the VSD user key file
+        vsd_user_key_file=/usr/local/ose-admin-Key.pem
+    
+        # Set 'make-iptables-util-chains' flag as 'false' while starting kubelet
+        # NOTE: This is a mandatory parameter and Nuage Integration does not work if not set
+        openshift_node_kubelet_args={'max-pods': ['110'], 'image-gc-high-threshold': ['90'], 'image-gc-low-threshold': ['80'], 'make-iptables-util-chains': ['false']}
+    
+        # Required for Nuage Monitor REST server and HA
+        openshift_master_cluster_method=native
+        nuage_openshift_monitor_rest_server_port=9443
+        openshift_master_cluster_hostname=ose-node-ha.westus.cloudapp.azure.com
+        openshift_master_cluster_public_hostname=ose-node-ha.westus.cloudapp.azure.com
+        
+        # host group for masters
+        [masters]
+        10.0.0.6 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        10.0.0.7 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        10.0.0.8 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        [etcd]
+        10.0.0.6 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        10.0.0.7 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        10.0.0.8 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        [lb]
+        10.0.0.12 ansible_ssh_user=az_admin ansible_sudo_user=az_admin
+        [nodes]
+        10.0.0.6 ansible_ssh_user=az_admin ansible_sudo_user=az_admin openshift_schedulable=True openshift_node_labels="{'install-monitor': 'true'}"
+        10.0.0.7 ansible_ssh_user=az_admin ansible_sudo_user=az_admin openshift_schedulable=True openshift_node_labels="{'install-monitor': 'true'}"
+        10.0.0.8 ansible_ssh_user=az_admin ansible_sudo_user=az_admin openshift_schedulable=True openshift_node_labels="{'install-monitor': 'true'}"
+        10.0.0.9 ansible_ssh_user=az_admin ansible_sudo_user=az_admin openshift_node_labels="{'region': 'infra'}"
+        10.0.0.10 ansible_ssh_user=az_admin ansible_sudo_user=az_admin   
+
+.. Note:: It is mandatory to specify the openshift_node_labels="{'install-monitor': 'true'}" parameter for every master node for Nuage OpenShift master to be deployed.
+
+
+Installing the VSP Components for Multiple Masters
+---------------------------------------------------
+
+Refer `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst#installing-the-vsp-components-for-the-single-master>`_
+
+Deploying the Nuage DaemonSet
+--------------------------------
+
+Refer `here <https://github.com/nuagenetworks/nuage-kubernetes/blob/master/OpenShift-Installation/Openshift-Installation.rst#deploying-the-nuage-daemonset>`_
+
+
+Post Installation
+-----------------------
+
+1. Check the Azure VM UUID from /home/root/nsg-agent/zfb.request on each Azure VM
+
+    :: 
+      
+        
+        "CPUType": "Intel(R) Xeon(R) CPU E5-2660 0 @ 2.20GHz", 
+        "ID": "c17d1b18-d1fe-46fa-87c4-79a5776286f1", 
+        "IPAddress": "10.0.0.10", 
+        "MACAddress": "00:0d:3a:32:f6:71", 
+        "NSGVersion": "\\SKernel \\r on an \\m", 
+        "SKU": "null", 
+        "UUID": "82c62e79-35b2-4b4a-98b3-ce311c5d9161", 
+
+2. Use this VM UUID as the zfb match attribute for UUID match in the gateway instantiation.
+
+3. Delete the VRS pods on each node to facilitate VRS restart using 'oc delete <vrs-pod> -n kube-system' command
+
+4. The EVDF is bootstrapped and the Openshift cluster is now ready.
