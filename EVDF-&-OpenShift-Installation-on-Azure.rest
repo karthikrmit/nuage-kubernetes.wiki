@@ -106,7 +106,8 @@ Nuage OpenShift only supports HA configuration method described in this section.
         nuage_vrs_image_version=<version>
         nuage_cni_image_version=<version>
         nuage_infra_image_version=<version>
-        
+        nuage_strongswan_image_version<version>
+
         enterprise=openshift
         domain=openshift
         vsc_active_ip=10.100.100.101
